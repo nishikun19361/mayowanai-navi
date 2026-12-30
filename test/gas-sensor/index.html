@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <style>
+    body { margin: 16px; font: 18px/1.7 sans-serif; }
+    button { width: 100%; padding: 16px; font: inherit; font-weight: 700; }
+    li { margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <h1>センサー確認</h1>
+  <p>ボタンを押し、位置情報を許可して、スマホをゆっくり回してください。</p>
+  <button id="start">確認を始める</button>
+  <ul>
+    <li>現在地: <b id="geo">まだ</b></li>
+    <li>方角: <b id="compass">まだ</b></li>
+    <li>枠の許可: <span id="policy"></span></li>
+  </ul>
+  <script>
+    const show = (id, text) => { document.getElementById(id).textContent = text; };
+    const policy = document.featurePolicy;
+    show("policy", ["geolocation", "magnetometer", "accelerometer", "gyroscope"]
+      .map((name) => `${name}=${policy ? (policy.allowsFeature(name) ? "○" : "×") : "不明"}`).join(" / "));
+
+    document.getElementById("start").onclick = () => {
+      show("geo", "確認中…");
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => show("geo", `○ 使える（誤差 約${Math.round(coords.accuracy)}m）`),
+        (error) => show("geo", `× ${error.message}`),
+        { enableHighAccuracy: true, timeout: 15000 });
+
+      let received = false;
+      show("compass", "確認中…");
+      window.addEventListener("deviceorientationabsolute", ({ alpha }) => {
+        if (alpha === null) return;
+        received = true;
+        show("compass", `○ 使える（${Math.round(360 - alpha) % 360}度）`);
+      });
+      setTimeout(() => { if (!received) show("compass", "× 反応なし"); }, 5000);
+    };
+  </script>
+</body>
+</html>

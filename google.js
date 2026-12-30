@@ -4,7 +4,7 @@
 import { createCamera, createPin } from "./map-parts.js";
 
 const MAX_CANDIDATES = 5;
-const MAX_STATIONS = 3;
+const STATION_RESULTS = 10; // 同じ駅が路線ごとに出るので多めに取る
 const STATION_SEARCH_RADIUS_M = 5000;
 const CORNER_ZOOM = 18;
 
@@ -53,7 +53,7 @@ export async function createGoogleProvider(apiKey) {
         locationRestriction: { center, radius: STATION_SEARCH_RADIUS_M },
         includedPrimaryTypes: ["train_station", "subway_station", "light_rail_station"],
         rankPreference: SearchNearbyRankPreference.DISTANCE,
-        maxResultCount: MAX_STATIONS,
+        maxResultCount: STATION_RESULTS,
         language: "ja",
         region: "jp",
       });
@@ -62,7 +62,7 @@ export async function createGoogleProvider(apiKey) {
 
     /**
      * 徒歩ルートの地図を作る。corners はカードと同じ順の地点。
-     * 返す操作: showCard（今の角と写真の向き）/ showAll（全体）/ setPosition（現在地）
+     * 返す操作: focus（今の角へ移動）/ setPhoto（写真を撮った場所と向き）/ showAll（全体）/ setPosition（現在地。null なら消す）
      */
     createRouteMap(container, { path, corners }) {
       const map = new Map(container, {
@@ -83,17 +83,22 @@ export async function createGoogleProvider(apiKey) {
       let here;
 
       return {
-        showCard(index, photo, headings) {
-          pins.forEach((pin, i) => pin.classList.toggle("current", i === index));
+        setPhoto(photo, headings) {
           if (camera) camera.map = null;
           camera = photo && put(createCamera(headings), photo.position, 1);
+        },
+        focus(index) {
+          pins.forEach((pin, i) => pin.classList.toggle("current", i === index));
           map.setCenter(corners[index]);
           map.setZoom(CORNER_ZOOM);
         },
         showAll: () => map.fitBounds(bounds, 40),
         setPosition(position) {
-          here ??= put(createPin("", "here"), position, 3);
-          here.position = { lat: position.lat, lng: position.lng };
+          if (here) here.map = position ? map : null;
+          if (!position) return;
+          const point = { lat: position.lat, lng: position.lng };
+          here ??= put(createPin("", "here"), point, 3);
+          here.position = point;
         },
       };
     },

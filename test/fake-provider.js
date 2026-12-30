@@ -36,15 +36,17 @@ function createRouteMap(container, { path, corners }) {
   let camera;
   let here;
   return {
-    showCard(index, photo, headings) {
-      pins.forEach((pin, i) => pin.classList.toggle("current", i === index));
+    setPhoto(photo, headings) {
       camera?.remove();
       camera = photo && place(createCamera(headings), photo.position);
+    },
+    focus(index) {
+      pins.forEach((pin, i) => pin.classList.toggle("current", i === index));
     },
     showAll() {},
     setPosition(position) {
       here?.remove();
-      here = place(createPin("", "here"), position);
+      here = position && place(createPin("", "here"), position);
     },
   };
 }

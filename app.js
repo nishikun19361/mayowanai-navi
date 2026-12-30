@@ -21,7 +21,7 @@ const save = (values) => {
 
 let provider;
 let destination; // { name, address, location }
-let trip; // { cards, index, map, showOnMap, closest, arrival }
+let trip; // { cards, index, map, closest, arrival }
 let position; // { lat, lng, accuracy, receivedAt }
 let heading;
 let watchId;
@@ -30,6 +30,8 @@ let attempt = 0; // 検索のたびに増やし、中断された古い検索の
 let cancelChoice = () => {};
 
 const WALKABLE_M = 1500; // 直線でこれ以下なら歩く（実際の道のりで約 25 分）
+const MAX_STATIONS = 3;
+const STATION_SURE_M = 100; // 現在地の誤差がこれを超えると、駅の近い順が入れ替わることがある
 const GPS_STALE_MS = 15000;
 const GPS_GOOD_M = 30;
 const GPS_USABLE_M = 50;
@@ -126,7 +128,8 @@ async function getProvider() {
 
 function openTransit(sort) {
   window.open(yahooTransitUrl({
-    from: $("station").value, to: destination.name, sort, date: new Date(),
+    // 「中央公園」のような各地にある名前だと別の場所が選ばれるので、住所で渡す
+    from: $("station").value, to: destination.address || destination.name, sort, date: new Date(),
   }), "_blank", "noopener");
 }
 
@@ -135,9 +138,10 @@ async function showTrainScreen(position, isStale) {
   const stations = await provider.nearbyStations({ lat: position.lat, lng: position.lng });
   if (isStale()) return;
   if (stations.length === 0) throw new UserError("近くに駅が見つかりません。駅の近くでもう一度押してください。");
-  const names = [...new Set(stations.map((s) => s.name))]; // 同じ駅が路線ごとに並ぶことがある
+  const names = [...new Set(stations.map((s) => s.name))].slice(0, MAX_STATIONS); // 同じ駅が路線ごとに並ぶことがある
   $("station").replaceChildren(...names.map((name) => el("option", { textContent: name })));
   $("train-title").textContent = `${destination.name} まで電車で行く`;
+  $("station-check").hidden = position.accuracy <= STATION_SURE_M;
   $("transit-map").href = googleTransitUrl(destination.location);
   showScreen("train-screen");
 }
@@ -195,8 +199,9 @@ async function go(isStale) {
   save({ destination: text });
 
   showStatus("場所を探しています…");
-  destination = await choosePlace(text, isStale);
+  const chosen = await choosePlace(text, isStale);
   if (isStale()) return;
+  destination = chosen;
 
   showStatus("現在地を確認しています…");
   // 遠い近いと最寄り駅が分かればよいので、家の中の粗い測位でも受け付ける
@@ -288,8 +293,8 @@ async function renderCard() {
     el("h2", { textContent: cardTitle(card) }),
     ...card.notes.map((note) => el("p", { className: "note", textContent: `途中: ${note}` })),
   );
-  trip.showOnMap = () => trip.map?.showCard(index);
-  trip.showOnMap();
+  trip.map?.setPhoto(null);
+  trip.map?.focus(index);
   window.scrollTo(0, 0);
   updateLive();
 
@@ -297,8 +302,7 @@ async function renderCard() {
     const photo = await provider.findPhoto(card.point);
     if (trip?.cards !== cards || trip.index !== index) return; // 待つ間に別のカードへ進んだ
     const photos = photosFor(card, photo);
-    trip.showOnMap = () => trip.map?.showCard(index, photo, photos.map((p) => p.heading));
-    trip.showOnMap();
+    trip.map?.setPhoto(photo, photos.map((p) => p.heading));
     const gap = photo ? Math.round(distanceMeters(photo.position, card.point)) : 0;
     photoArea.replaceChildren(...(photo
       ? [...(gap > PHOTO_FAR_M ? [el("p", { className: "note", textContent: `約${gap}m離れた場所から撮った写真です。見え方が少し違います。` })] : []),
@@ -327,7 +331,6 @@ function startSensors() {
       position = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, receivedAt: Date.now() };
       trackProgress();
       updateLive();
-      trip?.map?.setPosition(position);
     },
     (error) => console.warn("現在地を更新できません", error.message),
     { enableHighAccuracy: true, maximumAge: 2000 },
@@ -361,6 +364,9 @@ const nearMessage = (card) => ({
   arrive: "目的地のすぐ近くです。写真と見比べてください",
 })[card.kind];
 
+const isPositionReliable = () =>
+  position && Date.now() - position.receivedAt <= GPS_STALE_MS && position.accuracy <= GPS_USABLE_M;
+
 /** 矢印（無ければ null）と文を決める */
 function liveGuide(card) {
   if (!position) return { text: "現在地を確認中…" };
@@ -391,6 +397,7 @@ function liveGuide(card) {
 
 function updateLive() {
   if (!trip) return;
+  trip.map?.setPosition(isPositionReliable() ? position : null);
   const { diff, text } = liveGuide(trip.cards[trip.index]);
   $("arrow").style.display = diff === undefined ? "none" : "";
   if (diff !== undefined) $("arrow").style.transform = `rotate(${diff}deg)`;
@@ -405,12 +412,12 @@ $("destination").value = saved.destination ?? "";
 $("api-key").value = saved.apiKey ?? "";
 
 $("go").onclick = () => run(go);
-$("destination").onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing) run(go); };
+$("destination").onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing && !$("go").disabled) run(go); };
 document.querySelectorAll("[data-sort]").forEach((button) => {
   button.onclick = () => openTransit(button.dataset.sort);
 });
 $("walk").onclick = () => run(startWalk);
-$("map-card").onclick = () => trip.showOnMap();
+$("map-card").onclick = () => trip.map?.focus(trip.index);
 $("map-all").onclick = () => trip.map?.showAll();
 $("save-key").onclick = () => {
   save({ apiKey: $("api-key").value.trim() });

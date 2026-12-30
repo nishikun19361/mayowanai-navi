@@ -44,7 +44,7 @@ async (page) => {
   for (const [sort, s] of [["fast", 0], ["cheap", 1]]) {
     const [popup] = await Promise.all([context.waitForEvent("page"), page.click(`[data-sort="${sort}"]`)]);
     const query = new URL(popup.url()).searchParams;
-    check(`Yahoo!が開く（${sort}）`, query.get("s") === String(s) && query.get("from") === "見本駅" && query.get("to").includes("美術館"), popup.url());
+    check(`Yahoo!に、選んだ場所の住所を渡す（${sort}）`, query.get("s") === String(s) && query.get("from") === "見本駅" && query.get("to") === "見本県見本市 1-1", popup.url());
     await popup.close();
   }
   await setPosition(0, 0, 200);
@@ -86,6 +86,7 @@ async (page) => {
   check("逆走で警告", await page.isVisible("#away"));
   await setPosition(0, 100, 60);
   check("位置ずれの注意", (await text("#live-text")).includes("ずれている可能性"));
+  check("位置があやしいときは地図の青い丸を消す", (await page.locator("#map .here").count()) === 0);
 
   await page.click("#next");
   await page.waitForTimeout(200);
