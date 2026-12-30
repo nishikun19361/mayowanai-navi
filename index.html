@@ -12,36 +12,11 @@
   <main>
     <section id="search-screen">
       <h1>迷わないナビ</h1>
-
       <label for="destination">行き先</label>
-      <input id="destination" type="text" placeholder="例: 東京都美術館" enterkeyhint="done" autocomplete="off">
-
-      <h2>1. 電車を調べる</h2>
-      <label for="from">出発する駅・場所</label>
-      <input id="from" type="text" placeholder="例: 横浜" autocomplete="off">
-      <div class="row">
-        <select id="time-type" aria-label="出発か到着か">
-          <option value="departure">出発</option>
-          <option value="arrival">到着</option>
-        </select>
-        <input id="time" type="datetime-local" aria-label="日時（空なら今）">
-      </div>
-      <p class="hint">日時が空なら「今すぐ出発」で調べます。</p>
-      <div class="row">
-        <button type="button" data-sort="fast">早い順</button>
-        <button type="button" data-sort="cheap">安い順</button>
-        <button type="button" data-sort="easy">楽な順</button>
-      </div>
-      <p class="hint">Yahoo!乗換案内が開きます。番線・乗る車両・<strong>降りる出口</strong>を確認してください。早い順との差が5分以内なら、安い順がお得です。</p>
-
-      <h2>2. 出口から歩く</h2>
-      <button type="button" id="walk-here" class="primary">今いる場所から案内</button>
-      <details>
-        <summary>先に家で予習する（出口を指定）</summary>
-        <label for="exit">駅と出口</label>
-        <input id="exit" type="text" placeholder="例: 根津駅 2番出口" autocomplete="off">
-        <button type="button" id="walk-exit">この出口から案内</button>
-      </details>
+      <input id="destination" type="text" placeholder="例: 東京都美術館" enterkeyhint="go" autocomplete="off">
+      <button type="button" id="go" class="primary">ここから行く</button>
+      <p class="hint">今いる場所を調べて、遠ければ電車、近ければ歩く道を出します。</p>
+      <p><a href="shikumi.html">使い方の流れを図で見る</a></p>
 
       <details id="settings">
         <summary>設定（Google の API キー）</summary>
@@ -53,27 +28,49 @@
     </section>
 
     <section id="choose-screen" hidden>
-      <h1 id="choose-title"></h1>
+      <h1>行き先はどれですか？</h1>
       <div id="candidates"></div>
       <button type="button" class="back">戻る</button>
+    </section>
+
+    <section id="train-screen" hidden>
+      <h1 id="train-title"></h1>
+      <h2>1. 電車に乗る</h2>
+      <label for="station">乗る駅（近い順）</label>
+      <select id="station"></select>
+      <button type="button" class="primary" data-sort="fast">おすすめ（早い順）</button>
+      <button type="button" data-sort="cheap">安い順</button>
+      <p class="hint">今から出発する電車を Yahoo!乗換案内で開きます。番線・乗る車両・<strong>降りる出口</strong>が出ます。5分以内の差なら、安い方がお得です。</p>
+      <p><a id="transit-map" target="_blank" rel="noopener">全体の経路を Google マップで見る</a></p>
+
+      <h2>2. 降りる駅の出口を出たら</h2>
+      <button type="button" id="walk" class="primary">駅を出た。ここから歩く</button>
+      <button type="button" class="back">行き先を変える</button>
     </section>
 
     <section id="guide-screen" hidden>
       <p id="summary" class="hint"></p>
       <p id="progress"></p>
-      <div id="live" hidden>
+      <div id="live">
         <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6 88 90 50 70 12 90z"/></svg>
         <p id="live-text"></p>
       </div>
       <p id="away" class="alert" role="alert" hidden>目標から離れています。もう曲がったなら「曲がった」を押してください。まだなら、止まって写真と見比べてください。</p>
       <article id="card"></article>
+      <div id="map"></div>
+      <div class="row">
+        <button type="button" id="map-card">今の角を見る</button>
+        <button type="button" id="map-all">道の全体を見る</button>
+      </div>
+      <p class="hint">青い丸が今いる場所。扇形の 1・2 が、下の写真を撮った場所と向きです。</p>
+      <div id="photos"></div>
       <nav class="row">
         <button type="button" id="previous">前へ</button>
         <button type="button" id="next" class="primary"></button>
       </nav>
       <p><a id="live-view" target="_blank" rel="noopener">Google マップで開く（カメラ案内はライブビューを選択）</a></p>
       <ul id="warnings" class="hint"></ul>
-      <button type="button" class="back">検索に戻る</button>
+      <button type="button" class="back">最初に戻る</button>
     </section>
 
     <p id="status" role="status"></p>

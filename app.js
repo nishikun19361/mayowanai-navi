@@ -1,5 +1,5 @@
 import {
-  angleDiff, bearing, buildCards, distanceMeters, googleWalkUrl, headingFromOrientation,
+  angleDiff, bearing, buildCards, distanceMeters, googleTransitUrl, googleWalkUrl, headingFromOrientation,
   isMovingAway, isOldPhoto, locateOnPath, nextArrival, NOT_ARRIVED, relativeDirection, streetViewUrl, turnLabel, yahooTransitUrl,
 } from "./nav.js";
 import { createGoogleProvider } from "./google.js";
@@ -20,7 +20,8 @@ const save = (values) => {
 };
 
 let provider;
-let trip; // { cards, index, live, closest, arrival }
+let destination; // { name, address, location }
+let trip; // { cards, index, map, showOnMap, closest, arrival }
 let position; // { lat, lng, accuracy, receivedAt }
 let heading;
 let watchId;
@@ -28,6 +29,7 @@ let liveTimer;
 let attempt = 0; // 検索のたびに増やし、中断された古い検索の結果を捨てるのに使う
 let cancelChoice = () => {};
 
+const WALKABLE_M = 1500; // 直線でこれ以下なら歩く（実際の道のりで約 25 分）
 const GPS_STALE_MS = 15000;
 const GPS_GOOD_M = 30;
 const GPS_USABLE_M = 50;
@@ -37,7 +39,7 @@ const showStatus = (text = "") => { $("status").textContent = text; };
 const showScreen = (name) => {
   // スマホの「戻る」でページごと閉じないよう、検索画面から離れるときに履歴を 1 つ積む
   if (name !== "search-screen" && history.state !== "sub") history.pushState("sub", "");
-  for (const id of ["search-screen", "choose-screen", "guide-screen"]) $(id).hidden = id !== name;
+  for (const id of ["search-screen", "choose-screen", "train-screen", "guide-screen"]) $(id).hidden = id !== name;
   showStatus();
   window.scrollTo(0, 0);
 };
@@ -74,7 +76,7 @@ function resetToHome() {
 }
 
 const setSearchEnabled = (enabled) =>
-  document.querySelectorAll("#search-screen button").forEach((b) => { b.disabled = !enabled; });
+  document.querySelectorAll("#search-screen button, #walk").forEach((b) => { b.disabled = !enabled; });
 
 /** ユーザーにそのまま見せてよい説明つきのエラー */
 class UserError extends Error {}
@@ -89,7 +91,10 @@ async function run(action) {
   } catch (error) {
     console.error(error);
     if (!isStale()) {
-      goHome(error instanceof UserError ? error.message : `うまくいきませんでした: ${error.message}`);
+      const message = error instanceof UserError ? error.message : `うまくいきませんでした: ${error.message}`;
+      // 電車の画面で失敗したときは、その場でもう一度押せるように残る
+      if ($("train-screen").hidden) goHome(message);
+      else showStatus(message);
     }
   } finally {
     if (!isStale()) setSearchEnabled(true);
@@ -120,27 +125,32 @@ async function getProvider() {
 // ---- 電車 ----
 
 function openTransit(sort) {
-  const from = requireText("from", "出発する駅・場所を入れてください。");
-  const to = requireText("destination", "行き先を入れてください。");
-  save({ from, destination: to });
-  const time = $("time").value;
   window.open(yahooTransitUrl({
-    from, to, sort,
-    date: time ? new Date(time) : new Date(),
-    timeType: time ? $("time-type").value : "departure",
+    from: $("station").value, to: destination.name, sort, date: new Date(),
   }), "_blank", "noopener");
+}
+
+async function showTrainScreen(position, isStale) {
+  showStatus("近くの駅を探しています…");
+  const stations = await provider.nearbyStations({ lat: position.lat, lng: position.lng });
+  if (isStale()) return;
+  if (stations.length === 0) throw new UserError("近くに駅が見つかりません。駅の近くでもう一度押してください。");
+  const names = [...new Set(stations.map((s) => s.name))]; // 同じ駅が路線ごとに並ぶことがある
+  $("station").replaceChildren(...names.map((name) => el("option", { textContent: name })));
+  $("train-title").textContent = `${destination.name} まで電車で行く`;
+  $("transit-map").href = googleTransitUrl(destination.location);
+  showScreen("train-screen");
 }
 
 // ---- 場所を選ぶ ----
 
 /** 候補が複数あればユーザーに選んでもらう。中断されたら null */
-async function choosePlace(text, title, isStale, near) {
-  const places = await (await getProvider()).searchPlaces(text, near);
+async function choosePlace(text, isStale) {
+  const places = await (await getProvider()).searchPlaces(text);
   if (isStale()) return null;
   if (places.length === 0) throw new UserError(`「${text}」が見つかりません。別の言い方で試してください。`);
   if (places.length === 1) return places[0];
 
-  $("choose-title").textContent = title;
   showScreen("choose-screen");
   const chosen = await new Promise((resolve) => {
     cancelChoice = () => resolve(null);
@@ -152,59 +162,84 @@ async function choosePlace(text, title, isStale, near) {
   return chosen;
 }
 
-/** 測位は最初の数秒ぶれやすいので、精度が良くなるまで最大 10 秒待って一番良い値を使う */
-const currentPosition = () => new Promise((resolve, reject) => {
+/**
+ * 測位は最初の数秒ぶれやすいので、誤差が enough m 以下になるまで最大 10 秒待って一番良い値を使う。
+ * それでも誤差が limit m を超えるなら断る。
+ */
+const currentPosition = ({ enough, limit }) => new Promise((resolve, reject) => {
   let best;
   const finish = (error) => {
     navigator.geolocation.clearWatch(id);
     clearTimeout(timer);
-    if (best?.accuracy <= GPS_USABLE_M) return resolve(best);
+    if (best?.accuracy <= limit) return resolve(best);
     if (error?.code === 1) {
-      return reject(new UserError("位置情報が許可されていません。ブラウザの設定で許可するか、「先に家で予習する」から出口を指定してください。"));
+      return reject(new UserError("位置情報が許可されていません。ブラウザの設定で、このページの位置情報を許可してください。"));
     }
     const reason = best ? `現在地が約${Math.round(best.accuracy)}mずれています。` : "現在地が取れませんでした。";
-    reject(new UserError(`${reason}空が見える場所に出てもう一度押すか、「先に家で予習する」から出口を指定してください。`));
+    reject(new UserError(`${reason}空が見える場所に出て、もう一度押してください。`));
   };
   const id = navigator.geolocation.watchPosition(({ coords }) => {
     if (!best || coords.accuracy < best.accuracy) {
       best = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
     }
-    if (best.accuracy <= GPS_GOOD_M) finish();
+    if (best.accuracy <= enough) finish();
   }, (error) => { if (error.code === 1) finish(error); }, { enableHighAccuracy: true, maximumAge: 0 });
   const timer = setTimeout(finish, 10000);
 });
 
 // ---- 徒歩の案内 ----
 
-async function startWalk(fromHere, isStale) {
+/** 行き先を決め、遠ければ電車の画面、近ければ徒歩の案内を出す */
+async function go(isStale) {
   const text = requireText("destination", "行き先を入れてください。");
-  const exitText = fromHere ? null : requireText("exit", "駅と出口を入れてください。");
-  save({ destination: text, ...(exitText && { exit: exitText }) });
+  save({ destination: text });
 
   showStatus("場所を探しています…");
-  const destination = await choosePlace(text, "行き先はどれですか？", isStale);
+  destination = await choosePlace(text, isStale);
   if (isStale()) return;
 
-  showStatus(fromHere ? "現在地を確認しています…" : "出口を探しています…");
-  const origin = fromHere
-    ? { name: "今いる場所", location: await currentPosition() }
-    : await choosePlace(exitText, "出口はどれですか？", isStale, destination.location);
+  showStatus("現在地を確認しています…");
+  // 遠い近いと最寄り駅が分かればよいので、家の中の粗い測位でも受け付ける
+  const position = await currentPosition({ enough: 100, limit: 1000 });
+  if (isStale()) return;
+  if (distanceMeters(position, destination.location) > WALKABLE_M) await showTrainScreen(position, isStale);
+  else await startWalk(isStale);
+}
+
+async function startWalk(isStale) {
+  showStatus("現在地を確認しています…");
+  const { lat, lng } = await currentPosition({ enough: GPS_GOOD_M, limit: GPS_USABLE_M });
   if (isStale()) return;
 
   showStatus("道を調べています…");
-  const { lat, lng } = origin.location;
   const route = await provider.walkingRoute({ lat, lng }, destination.location);
   if (isStale()) return;
   const cards = route ? buildCards(route.steps, destination.location) : [];
   if (cards.length === 0) throw new UserError("歩ける道が見つかりませんでした。");
 
-  trip = { cards, index: 0, live: fromHere };
-  $("summary").textContent = `${origin.name} → ${destination.name}（${route.distance}m・約${route.minutes}分）`;
+  trip = { cards, index: 0 };
+  $("summary").textContent = `今いる場所 → ${destination.name}（${route.distance}m・約${route.minutes}分）`;
   $("warnings").replaceChildren(...route.warnings.map((w) => el("li", { textContent: w })));
   $("live-view").href = googleWalkUrl(destination.location);
   showScreen("guide-screen");
-  if (fromHere) startSensors();
+  showMap(route);
+  startSensors();
   renderCard();
+}
+
+/** 地図が出せなくても、写真と言葉の案内は続ける */
+function showMap(route) {
+  const container = el("div", { className: "map-canvas" });
+  $("map").replaceChildren(container);
+  try {
+    trip.map = provider.createRouteMap(container, {
+      path: route.steps.flatMap((s) => s.path),
+      corners: trip.cards.map((c) => c.point),
+    });
+  } catch (error) {
+    console.error(error);
+    container.textContent = "地図を表示できませんでした。";
+  }
 }
 
 const cardTitle = (card) => ({
@@ -248,21 +283,26 @@ async function renderCard() {
   $("next").textContent = card.kind === "start" ? "歩き始めた" : "曲がった";
 
   const photoArea = el("div", {}, "写真を探しています…");
+  $("photos").replaceChildren(photoArea);
   $("card").replaceChildren(
     el("h2", { textContent: cardTitle(card) }),
     ...card.notes.map((note) => el("p", { className: "note", textContent: `途中: ${note}` })),
-    photoArea,
   );
+  trip.showOnMap = () => trip.map?.showCard(index);
+  trip.showOnMap();
   window.scrollTo(0, 0);
   updateLive();
 
   try {
     const photo = await provider.findPhoto(card.point);
+    if (trip?.cards !== cards || trip.index !== index) return; // 待つ間に別のカードへ進んだ
     const photos = photosFor(card, photo);
+    trip.showOnMap = () => trip.map?.showCard(index, photo, photos.map((p) => p.heading));
+    trip.showOnMap();
     const gap = photo ? Math.round(distanceMeters(photo.position, card.point)) : 0;
     photoArea.replaceChildren(...(photo
       ? [...(gap > PHOTO_FAR_M ? [el("p", { className: "note", textContent: `約${gap}m離れた場所から撮った写真です。見え方が少し違います。` })] : []),
-        ...photos.map((p) => photoFigure(photo, p)),
+        ...photos.map((p, i) => photoFigure(photo, { ...p, caption: `写真${i + 1} ${p.caption}` })),
         el("a", { href: streetViewUrl(card.point, (photos[0].heading + 360) % 360, photo.pano), target: "_blank", rel: "noopener", textContent: "ストリートビューでぐるっと見る" })]
       : [el("p", { className: "note", textContent: "この場所の写真はありません。距離と左右を頼りに進んでください。" })]));
   } catch (error) {
@@ -287,6 +327,7 @@ function startSensors() {
       position = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, receivedAt: Date.now() };
       trackProgress();
       updateLive();
+      trip?.map?.setPosition(position);
     },
     (error) => console.warn("現在地を更新できません", error.message),
     { enableHighAccuracy: true, maximumAge: 2000 },
@@ -349,8 +390,7 @@ function liveGuide(card) {
 }
 
 function updateLive() {
-  $("live").hidden = !trip?.live;
-  if (!trip?.live) return;
+  if (!trip) return;
   const { diff, text } = liveGuide(trip.cards[trip.index]);
   $("arrow").style.display = diff === undefined ? "none" : "";
   if (diff !== undefined) $("arrow").style.transform = `rotate(${diff}deg)`;
@@ -362,15 +402,16 @@ function updateLive() {
 const move = (step) => { trip.index += step; renderCard(); };
 
 $("destination").value = saved.destination ?? "";
-$("from").value = saved.from ?? "";
-$("exit").value = saved.exit ?? "";
 $("api-key").value = saved.apiKey ?? "";
 
+$("go").onclick = () => run(go);
+$("destination").onkeydown = (event) => { if (event.key === "Enter" && !event.isComposing) run(go); };
 document.querySelectorAll("[data-sort]").forEach((button) => {
-  button.onclick = () => run(() => openTransit(button.dataset.sort));
+  button.onclick = () => openTransit(button.dataset.sort);
 });
-$("walk-here").onclick = () => run((isStale) => startWalk(true, isStale));
-$("walk-exit").onclick = () => run((isStale) => startWalk(false, isStale));
+$("walk").onclick = () => run(startWalk);
+$("map-card").onclick = () => trip.showOnMap();
+$("map-all").onclick = () => trip.map?.showAll();
 $("save-key").onclick = () => {
   save({ apiKey: $("api-key").value.trim() });
   location.reload(); // Google の読み込みはページごとに 1 回なので、新しいキーで開き直す

@@ -139,9 +139,9 @@ test("古い写真の判定", () => {
 
 test("Yahoo!の URL", () => {
   const url = new URL(nav.yahooTransitUrl({
-    from: "横浜", to: "東京都美術館", date: new Date(2027, 0, 6, 9, 5), timeType: "arrival", sort: "cheap",
+    from: "横浜", to: "東京都美術館", date: new Date(2027, 0, 6, 9, 5), sort: "cheap",
   }));
   const q = Object.fromEntries(url.searchParams);
   assert.equal(q.from, "横浜");
-  assert.deepEqual([q.y, q.m, q.d, q.hh, q.m1, q.m2, q.type, q.s], ["2027", "01", "06", "09", "0", "5", "4", "1"]);
+  assert.deepEqual([q.y, q.m, q.d, q.hh, q.m1, q.m2, q.type, q.s], ["2027", "01", "06", "09", "0", "5", "1", "1"]);
 });

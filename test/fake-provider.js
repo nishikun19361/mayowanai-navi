@@ -1,6 +1,8 @@
 // Google の代わりをする偽データ。index.html?demo=1 で使う（キー不要・通信なし・架空の道）。
 
-const BASE = { lat: 35.7, lng: 139.77 };
+import { createCamera, createPin } from "../map-parts.js";
+
+const BASE ={ lat: 35.7, lng: 139.77 };
 const at = (x, y) => ({
   lat: BASE.lat + y / 111195,
   lng: BASE.lng + x / (111195 * Math.cos((BASE.lat * Math.PI) / 180)),
@@ -8,7 +10,48 @@ const at = (x, y) => ({
 
 const compass = (heading) => ["北", "東", "南", "西"][Math.round(heading / 90) % 4];
 
+/** 見本の地図。北が上の平面に、道と印を描くだけ */
+function createRouteMap(container, { path, corners }) {
+  const SIZE_M = 420;
+  const origin = at(-120, -40);
+  const project = (p) => ({
+    x: ((p.lng - origin.lng) / (at(SIZE_M - 120, 0).lng - origin.lng)) * 100,
+    y: 100 - ((p.lat - origin.lat) / (at(0, SIZE_M - 40).lat - origin.lat)) * 100,
+  });
+  container.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;width:100%;height:100%"><polyline points="${path.map((p) => `${project(p).x},${project(p).y}`).join(" ")}" fill="none" stroke="#0b57d0" stroke-width="5" vector-effect="non-scaling-stroke"/></svg>`;
+  const place = (node, p) => {
+    const { x, y } = project(p);
+    const holder = document.createElement("div");
+    holder.style.cssText = `position:absolute;left:${x}%;top:${y}%;transform:translate(-50%,-100%)`;
+    holder.append(node);
+    container.append(holder);
+    return holder;
+  };
+  const pins = corners.map((corner, i) => {
+    const isGoal = i === corners.length - 1;
+    const pin = createPin(isGoal ? "目的地" : String(i + 1), isGoal ? "goal" : "");
+    place(pin, corner);
+    return pin;
+  });
+  let camera;
+  let here;
+  return {
+    showCard(index, photo, headings) {
+      pins.forEach((pin, i) => pin.classList.toggle("current", i === index));
+      camera?.remove();
+      camera = photo && place(createCamera(headings), photo.position);
+    },
+    showAll() {},
+    setPosition(position) {
+      here?.remove();
+      here = place(createPin("", "here"), position);
+    },
+  };
+}
+
 export const createFakeProvider = () => ({
+  createRouteMap,
+  nearbyStations: async () => [{ name: "見本駅" }, { name: "見本駅" }, { name: "となり駅" }],
   async searchPlaces(text) {
     if (text.includes("存在しない")) return [];
     return [

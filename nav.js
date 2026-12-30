@@ -225,10 +225,10 @@ export function isOldPhoto(imageDate, now = new Date()) {
   return (now.getFullYear() - year) * 12 + (now.getMonth() + 1 - month) >= 36;
 }
 
-const YAHOO_SORT = { fast: 0, cheap: 1, easy: 2 };
+const YAHOO_SORT = { fast: 0, cheap: 1 };
 
-/** Yahoo!乗換案内の検索結果 URL。sort: "fast"（早い順）/ "cheap"（安い順）/ "easy"（乗換が少ない順） */
-export function yahooTransitUrl({ from, to, date, timeType = "departure", sort = "fast" }) {
+/** date に出発する Yahoo!乗換案内の検索結果 URL。sort: "fast"（早い順）/ "cheap"（安い順） */
+export function yahooTransitUrl({ from, to, date, sort }) {
   const minutes = String(date.getMinutes()).padStart(2, "0");
   const params = new URLSearchParams({
     from,
@@ -239,7 +239,7 @@ export function yahooTransitUrl({ from, to, date, timeType = "departure", sort =
     hh: String(date.getHours()).padStart(2, "0"),
     m1: minutes[0],
     m2: minutes[1],
-    type: timeType === "arrival" ? 4 : 1,
+    type: 1,
     ticket: "ic",
     expkind: 1,
     ws: 3,
@@ -250,7 +250,12 @@ export function yahooTransitUrl({ from, to, date, timeType = "departure", sort =
 
 const latLng = (p) => `${p.lat},${p.lng}`;
 
-export const googleWalkUrl = (destination) =>
+export const googleTransitUrl = (destination) =>
+  `https://www.google.com/maps/dir/?${new URLSearchParams({
+    api: 1, destination: latLng(destination), travelmode: "transit",
+  })}`;
+
+export const googleWalkUrl =(destination) =>
   `https://www.google.com/maps/dir/?${new URLSearchParams({
     api: 1, destination: latLng(destination), travelmode: "walking", dir_action: "navigate",
   })}`;

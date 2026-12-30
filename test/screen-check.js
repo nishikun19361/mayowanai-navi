@@ -12,39 +12,57 @@ async (page) => {
   };
   const face = (alpha) => page.evaluate((a) => window.dispatchEvent(
     new DeviceOrientationEvent("deviceorientationabsolute", { alpha: a, beta: 45, gamma: 0, absolute: true })), alpha);
+  const chooseFirst = () => page.click(".candidate >> nth=0");
 
   await page.setViewportSize({ width: 412, height: 915 });
   await context.grantPermissions(["geolocation"], { origin: "http://127.0.0.1:8765" });
-  await setPosition(0, 0);
+  await setPosition(0, -20000);
   await page.goto(url);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
+  check("最初の入力は行き先だけ", (await page.locator("#search-screen input:visible, #search-screen select:visible").count()) === 1);
 
-  await page.click("#walk-here");
+  await page.click("#go");
   check("行き先が空なら案内する", (await text("#status")).includes("行き先を入れて"));
 
   await page.fill("#destination", "存在しない場所");
-  await page.click("#walk-here");
+  await page.click("#go");
   await page.waitForTimeout(200);
   check("見つからない場合の説明", (await text("#status")).includes("見つかりません"));
 
   await page.fill("#destination", "美術館");
-  await page.fill("#from", "横浜");
-  const [popup] = await Promise.all([context.waitForEvent("page"), page.click('[data-sort="easy"]')]);
-  check("Yahoo!が楽な順で開く", /transit\.yahoo\.co\.jp.*s=2/.test(popup.url()), popup.url());
-  await popup.close();
-
-  await page.click("#walk-here");
+  await page.click("#go");
   await page.click("#choose-screen .back");
   check("候補画面から戻れる", await page.isVisible("#search-screen"));
 
-  await page.click("#walk-here");
-  await page.click(".candidate >> nth=0");
+  // 遠いとき: 電車の画面 → 駅を出てから徒歩
+  await page.click("#go");
+  await chooseFirst();
+  await page.waitForSelector("#train-screen:not([hidden])");
+  check("遠ければ電車の画面", (await text("#train-title")).includes("美術館"));
+  check("同じ駅は 1 つにまとめる", (await page.locator("#station option").count()) === 2);
+  for (const [sort, s] of [["fast", 0], ["cheap", 1]]) {
+    const [popup] = await Promise.all([context.waitForEvent("page"), page.click(`[data-sort="${sort}"]`)]);
+    const query = new URL(popup.url()).searchParams;
+    check(`Yahoo!が開く（${sort}）`, query.get("s") === String(s) && query.get("from") === "見本駅" && query.get("to").includes("美術館"), popup.url());
+    await popup.close();
+  }
+  await setPosition(0, 0, 200);
+  await page.click("#walk");
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("200m"), null, { timeout: 15000 });
+  check("位置が大きくずれていたら歩き始めず、電車の画面に残る", (await page.isVisible("#train-screen")) && (await page.isEnabled("#walk")));
+  await setPosition(0, 0);
+  await page.click("#walk");
   await page.waitForSelector("#guide-screen figure");
-  check("出発カードに正しい向きと逆向きの写真", (await page.locator("figure").count()) === 2 && (await text("#card")).includes("逆向き"));
-  check("古い写真の注意", (await text("#card")).includes("古い写真"));
+  check("行き先を入れ直さずに徒歩へ進める", (await text("#summary")).includes("美術館"));
+
+  check("出発カードに正しい向きと逆向きの写真", (await page.locator("figure").count()) === 2 && (await text("#photos")).includes("逆向き"));
+  check("古い写真の注意", (await text("#photos")).includes("古い写真"));
+  check("地図に角 3 つと目的地、写真の向き 2 つ", (await page.locator("#map .pin:not(.here)").count()) === 4 && (await page.locator("#map .ray").count()) === 2);
+  check("地図の今の角は 1", (await text("#map .current")) === "1");
 
   await setPosition(0, 1);
+  check("地図に現在地", (await page.locator("#map .here").count()) === 1);
   await face(0);
   check("北を向くと前へ", (await text("#live-text")).includes("このまま前へ"), await text("#live-text"));
   await face(180);
@@ -53,6 +71,7 @@ async (page) => {
   await page.click("#next");
   await page.waitForSelector("#guide-screen figure");
   check("次は右折・階段の注意つき", /180m歩いて、角を右/.test(await text("#card")) && (await text("#card")).includes("階段"), await text("#card"));
+  check("地図の今の角は 2", (await text("#map .current")) === "2");
   await setPosition(0, 60);
   check("近づいている間は警告なし", !(await page.isVisible("#away")));
   await setPosition(0, 178);
@@ -70,51 +89,36 @@ async (page) => {
 
   await page.click("#next");
   await page.waitForTimeout(200);
-  check("写真が無い場所の説明", (await text("#card")).includes("写真はありません"));
+  check("写真が無い場所の説明", (await text("#photos")).includes("写真はありません") && (await page.locator("#map .ray").count()) === 0);
   await page.click("#next");
   await page.waitForTimeout(200);
   check("到着カード", (await text("#card")).includes("到着") && !(await page.isVisible("#next")));
-
   await page.goBack();
   check("スマホの戻るで検索画面へ", await page.isVisible("#search-screen"));
-  await page.click("summary >> nth=0");
-  await page.fill("#exit", "見本駅 2番出口");
-  await page.click("#walk-exit");
-  await page.click(".candidate >> nth=0");
-  await page.waitForFunction(() => document.querySelector("#choose-title").textContent.includes("出口"));
-  await page.click(".candidate >> nth=0");
-  await page.waitForSelector("#guide-screen figure");
-  check("予習では現在地の矢印を出さない", !(await page.isVisible("#live")));
-  check("横はみ出しなし", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
-  // 現在地の精度が悪いとき（10 秒待って断る）
-  await page.click("#guide-screen .back");
+  // 測位中に戻ると、あとから別の画面に切り替わらない
   await setPosition(0, 0, 200);
-  await page.click("#walk-here");
-  await page.click(".candidate >> nth=0");
-  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("200m"), null, { timeout: 15000 });
-  check("位置が大きくずれていたら始めない", await page.isVisible("#search-screen"));
-
-  // 測位中に戻ると、あとから案内画面に切り替わらない
-  await page.click("#walk-here");
-  await page.click(".candidate >> nth=0");
+  await page.click("#go");
+  await chooseFirst();
   await page.click("#choose-screen .back");
   await setPosition(0, 0);
-  await page.waitForTimeout(1500);
-  check("測位中の中断が効く", (await page.isVisible("#search-screen")) && (await page.isEnabled("#walk-here")));
+  await page.waitForTimeout(1000);
+  check("測位中の中断が効く", (await page.isVisible("#search-screen")) && (await page.isEnabled("#go")));
 
-  // キーが無い通常モード
   await page.goto(url.replace("?demo=1", ""));
-  await page.click("#walk-here");
+  await page.click("#go");
   check("キー未設定の案内", (await text("#status")).includes("API キーを保存"));
 
-  // 最後に、見た目の確認用の画面で止める
-  await setPosition(0, 0);
+  await page.goto(url.replace("index.html?demo=1", "shikumi.html"));
+  check("流れの図に横はみ出しなし", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  // 近いとき: すぐ徒歩。最後に、見た目の確認用の画面で止める
   await page.goto(url);
-  await page.click("#walk-here");
-  await page.click(".candidate >> nth=0");
+  await page.click("#go");
+  await chooseFirst();
   await page.waitForSelector("#guide-screen figure");
   await setPosition(0, 1);
   await face(40);
+  check("近ければすぐ徒歩・横はみ出しなし", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   return results.join("\n");
 }

@@ -1,8 +1,12 @@
 // Google Maps Platform とのやりとりだけを担当する。
 // 使う API: Maps JavaScript API / Places API (New) / Routes API / Street View Static API
 
+import { createCamera, createPin } from "./map-parts.js";
+
 const MAX_CANDIDATES = 5;
-const START_SEARCH_RADIUS_M = 3000;
+const MAX_STATIONS = 3;
+const STATION_SEARCH_RADIUS_M = 5000;
+const CORNER_ZOOM = 18;
 
 let loading;
 
@@ -34,23 +38,74 @@ const plain = (p) => ({
 
 export async function createGoogleProvider(apiKey) {
   await loadMaps(apiKey);
-  const [{ Place }, { Route }, { StreetViewService }] = await Promise.all([
-    google.maps.importLibrary("places"),
-    google.maps.importLibrary("routes"),
-    google.maps.importLibrary("streetView"),
-  ]);
+  const [
+    { Place, SearchNearbyRankPreference }, { Route }, { StreetViewService }, { Map, Polyline }, { AdvancedMarkerElement },
+  ] = await Promise.all(
+    ["places", "routes", "streetView", "maps", "marker"].map((name) => google.maps.importLibrary(name)),
+  );
   const streetView = new StreetViewService();
 
   return {
-    /** 名前から場所の候補を探す。near を渡すとその周辺を優先する */
-    async searchPlaces(text, near) {
+    /** 近い順に駅を返す */
+    async nearbyStations(center) {
+      const { places } = await Place.searchNearby({
+        fields: ["displayName", "location"],
+        locationRestriction: { center, radius: STATION_SEARCH_RADIUS_M },
+        includedPrimaryTypes: ["train_station", "subway_station", "light_rail_station"],
+        rankPreference: SearchNearbyRankPreference.DISTANCE,
+        maxResultCount: MAX_STATIONS,
+        language: "ja",
+        region: "jp",
+      });
+      return places.map((p) => ({ name: p.displayName, location: plain(p.location) }));
+    },
+
+    /**
+     * 徒歩ルートの地図を作る。corners はカードと同じ順の地点。
+     * 返す操作: showCard（今の角と写真の向き）/ showAll（全体）/ setPosition（現在地）
+     */
+    createRouteMap(container, { path, corners }) {
+      const map = new Map(container, {
+        center: corners[0], zoom: CORNER_ZOOM, mapId: "DEMO_MAP_ID",
+        disableDefaultUI: true, zoomControl: true, clickableIcons: false,
+      });
+      new Polyline({ map, path, strokeColor: "#0b57d0", strokeWeight: 6, strokeOpacity: 0.75 });
+      const put = (content, position, zIndex) => new AdvancedMarkerElement({ map, content, position, zIndex });
+      const pins = corners.map((corner, i) => {
+        const isGoal = i === corners.length - 1;
+        const pin = createPin(isGoal ? "目的地" : String(i + 1), isGoal ? "goal" : "");
+        put(pin, corner, 2);
+        return pin;
+      });
+      const bounds = new google.maps.LatLngBounds();
+      path.forEach((p) => bounds.extend(p));
+      let camera;
+      let here;
+
+      return {
+        showCard(index, photo, headings) {
+          pins.forEach((pin, i) => pin.classList.toggle("current", i === index));
+          if (camera) camera.map = null;
+          camera = photo && put(createCamera(headings), photo.position, 1);
+          map.setCenter(corners[index]);
+          map.setZoom(CORNER_ZOOM);
+        },
+        showAll: () => map.fitBounds(bounds, 40),
+        setPosition(position) {
+          here ??= put(createPin("", "here"), position, 3);
+          here.position = { lat: position.lat, lng: position.lng };
+        },
+      };
+    },
+
+    /** 名前から場所の候補を探す */
+    async searchPlaces(text) {
       const { places } = await Place.searchByText({
         textQuery: text,
         fields: ["displayName", "formattedAddress", "location"],
         language: "ja",
         region: "jp",
         maxResultCount: MAX_CANDIDATES,
-        ...(near && { locationBias: { center: near, radius: START_SEARCH_RADIUS_M } }),
       });
       return places.map((p) => ({
         name: p.displayName,
