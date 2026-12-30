@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>迷わないナビ</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <section id="search-screen">
+      <h1>迷わないナビ</h1>
+
+      <label for="destination">行き先</label>
+      <input id="destination" type="text" placeholder="例: 東京都美術館" enterkeyhint="done" autocomplete="off">
+
+      <h2>1. 電車を調べる</h2>
+      <label for="from">出発する駅・場所</label>
+      <input id="from" type="text" placeholder="例: 横浜" autocomplete="off">
+      <div class="row">
+        <select id="time-type" aria-label="出発か到着か">
+          <option value="departure">出発</option>
+          <option value="arrival">到着</option>
+        </select>
+        <input id="time" type="datetime-local" aria-label="日時（空なら今）">
+      </div>
+      <p class="hint">日時が空なら「今すぐ出発」で調べます。</p>
+      <div class="row">
+        <button type="button" data-sort="fast">早い順</button>
+        <button type="button" data-sort="cheap">安い順</button>
+        <button type="button" data-sort="easy">楽な順</button>
+      </div>
+      <p class="hint">Yahoo!乗換案内が開きます。番線・乗る車両・<strong>降りる出口</strong>を確認してください。早い順との差が5分以内なら、安い順がお得です。</p>
+
+      <h2>2. 出口から歩く</h2>
+      <button type="button" id="walk-here" class="primary">今いる場所から案内</button>
+      <details>
+        <summary>先に家で予習する（出口を指定）</summary>
+        <label for="exit">駅と出口</label>
+        <input id="exit" type="text" placeholder="例: 根津駅 2番出口" autocomplete="off">
+        <button type="button" id="walk-exit">この出口から案内</button>
+      </details>
+
+      <details id="settings">
+        <summary>設定（Google の API キー）</summary>
+        <label for="api-key">API キー</label>
+        <input id="api-key" type="password" autocomplete="off">
+        <button type="button" id="save-key">このスマホに保存</button>
+        <p class="hint">キーはこのスマホの中だけに保存します。</p>
+      </details>
+    </section>
+
+    <section id="choose-screen" hidden>
+      <h1 id="choose-title"></h1>
+      <div id="candidates"></div>
+      <button type="button" class="back">戻る</button>
+    </section>
+
+    <section id="guide-screen" hidden>
+      <p id="summary" class="hint"></p>
+      <p id="progress"></p>
+      <div id="live" hidden>
+        <svg id="arrow" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 6 88 90 50 70 12 90z"/></svg>
+        <p id="live-text"></p>
+      </div>
+      <p id="away" class="alert" role="alert" hidden>目標から離れています。もう曲がったなら「曲がった」を押してください。まだなら、止まって写真と見比べてください。</p>
+      <article id="card"></article>
+      <nav class="row">
+        <button type="button" id="previous">前へ</button>
+        <button type="button" id="next" class="primary"></button>
+      </nav>
+      <p><a id="live-view" target="_blank" rel="noopener">Google マップで開く（カメラ案内はライブビューを選択）</a></p>
+      <ul id="warnings" class="hint"></ul>
+      <button type="button" class="back">検索に戻る</button>
+    </section>
+
+    <p id="status" role="status"></p>
+  </main>
+</body>
+</html>
