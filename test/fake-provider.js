@@ -1,5 +1,6 @@
 // Google の代わりをする偽データ。index.html?demo=1 で使う（キー不要・通信なし・架空の道）。
 
+import { fakeTransitResponse } from "./fake-transit.js";
 import { createCamera, createPin } from "../map-parts.js";
 
 const BASE ={ lat: 35.7, lng: 139.77 };
@@ -53,6 +54,7 @@ function createRouteMap(container, { path, corners }) {
 
 export const createFakeProvider = () => ({
   createRouteMap,
+  transitRoutes: async () => fakeTransitResponse,
   nearbyStations: async () => [{ name: "見本駅" }, { name: "見本駅" }, { name: "となり駅" }],
   async searchPlaces(text) {
     if (text.includes("存在しない")) return [];

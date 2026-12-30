@@ -26,7 +26,7 @@
     <p><strong>あなたがすることは4つだけです。</strong>それ以外はアプリが調べます。</p>
     <ol>
       <li>行き先を入れて「ここから行く」を押す</li>
-      <li>「おすすめ」か「安い順」を押して、電車に乗る</li>
+      <li>並んだ2つの候補から選んで、電車に乗る（押すボタンはなし）</li>
       <li>駅を出たら「駅を出た。ここから歩く」を押す</li>
       <li>写真と同じ角で曲がり、「曲がった」を押す</li>
     </ol>
@@ -34,20 +34,21 @@
     <h2>だれが、いつ、何をするか</h2>
     <p class="hint">上から下へ時間が進みます。緑の帯が、あなたの操作です。</p>
     <div class="actors">
-      <div><span>🚶</span>あなた</div><div><span>📱</span>このアプリ</div><div><span>🗺️</span>Google</div><div><span>🚃</span>Yahoo!<br>乗換案内</div>
+      <div><span>🚶</span>あなた</div><div><span>📱</span>このアプリ</div><div><span>🗺️</span>Google</div><div><span>🚃</span>NAVITIME<br>（電車）</div>
     </div>
 
     <h2 class="phase">家や会社で</h2>
     <p class="you">① 行き先を入れて「ここから行く」を押す</p>
     <div class="step"><p>「東京都美術館に行きたい」</p><div class="arrow" style="grid-column: 1 / 3; --span: 2"></div></div>
-    <div class="step"><p>行き先の場所と、近くの駅を聞く</p><div class="arrow" style="grid-column: 2 / 4; --span: 2"></div></div>
-    <div class="step"><p>場所と駅の名前が返る</p><div class="arrow back-to" style="grid-column: 2 / 4; --span: 2"></div></div>
-    <div class="step"><p>遠いので電車の画面を出す（直線1.5km以内なら、すぐ歩く案内へ）</p><div class="arrow back-to" style="grid-column: 1 / 3; --span: 2"></div></div>
+    <div class="step"><p>行き先の場所を聞く</p><div class="arrow" style="grid-column: 2 / 4; --span: 2"></div></div>
+    <div class="step"><p>場所が返る（直線1.5km以内なら、すぐ歩く案内へ）</p><div class="arrow back-to" style="grid-column: 2 / 4; --span: 2"></div></div>
+    <div class="step"><p>遠いので、今いる場所からの電車を聞く</p><div class="arrow" style="grid-column: 2 / 5; --span: 3"></div></div>
+    <div class="step"><p>電車の候補が返る</p><div class="arrow back-to" style="grid-column: 2 / 5; --span: 3"></div></div>
+    <div class="step"><p>「おすすめ」ともう1つを自動で並べる（路線・乗る車両・降りる出口・運賃）</p><div class="arrow back-to" style="grid-column: 1 / 3; --span: 2"></div></div>
 
     <h2 class="phase">電車</h2>
-    <p class="you">② 「おすすめ」か「安い順」を押す</p>
-    <div class="step"><p>乗る駅・行き先・今の時刻を渡して開く</p><div class="arrow" style="grid-column: 2 / 5; --span: 3"></div></div>
-    <div class="step"><p>番線・乗る車両・降りる出口・運賃が出る</p><div class="arrow back-to" style="grid-column: 1 / 5; --span: 4"></div></div>
+    <p class="you">② 候補を見て電車に乗る。番線と発車時刻は駅の案内板で確認</p>
+    <p class="hint">NAVITIMEにつなぐ準備中は、候補の代わりに「Yahoo!乗換案内を開くボタン」が出ます。</p>
 
     <h2 class="phase">駅を出たところ</h2>
     <p class="you">③ アプリに戻り「駅を出た。ここから歩く」を押す</p>

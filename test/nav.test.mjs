@@ -144,4 +144,11 @@ test("Yahoo!の URL", () => {
   const q = Object.fromEntries(url.searchParams);
   assert.equal(q.from, "横浜");
   assert.deepEqual([q.y, q.m, q.d, q.hh, q.m1, q.m2, q.type, q.s], ["2027", "01", "06", "09", "0", "5", "1", "1"]);
+  assert.deepEqual([q.shin, q.ex, q.lb], ["1", "1", "1"]); // 無いと新幹線・特急・バスが候補から外れる
+});
+
+test("Yahoo!に渡す行き先は住所。記号の住所なら名前", () => {
+  assert.equal(nav.yahooPlace({ name: "中央公園", address: "東京都新宿区西新宿2-11" }), "東京都新宿区西新宿2-11");
+  assert.equal(nav.yahooPlace({ name: "中央公園", address: "PQ8F+2V 東京都 千代田区" }), "中央公園");
+  assert.equal(nav.yahooPlace({ name: "中央公園" }), "中央公園");
 });

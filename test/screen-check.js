@@ -40,13 +40,11 @@ async (page) => {
   await chooseFirst();
   await page.waitForSelector("#train-screen:not([hidden])");
   check("遠ければ電車の画面", (await text("#train-title")).includes("美術館"));
-  check("同じ駅は 1 つにまとめる", (await page.locator("#station option").count()) === 2);
-  for (const [sort, s] of [["fast", 0], ["cheap", 1]]) {
-    const [popup] = await Promise.all([context.waitForEvent("page"), page.click(`[data-sort="${sort}"]`)]);
-    const query = new URL(popup.url()).searchParams;
-    check(`Yahoo!に、選んだ場所の住所を渡す（${sort}）`, query.get("s") === String(s) && query.get("from") === "見本駅" && query.get("to") === "見本県見本市 1-1", popup.url());
-    await popup.close();
-  }
+  check("何も押さなくても候補が 2 つ並ぶ", (await page.locator(".route").count()) === 2 && !(await page.isVisible("#yahoo")));
+  const [best, other] = await page.locator(".route").allInnerTexts();
+  check("おすすめは 5 分差で安い方", /おすすめ.*約53分/.test(best) && best.includes("540円"), best);
+  check("もう 1 つはもっと安いもの", /もっと安い.*約70分/.test(other) && other.includes("420円"), other);
+  check("乗る車両・出口・あと何分", ["乗る車両: 中", "出口: 2番出口", "あと約"].every((t) => best.includes(t)), best);
   await setPosition(0, 0, 200);
   await page.click("#walk");
   await page.waitForFunction(() => document.querySelector("#status").textContent.includes("200m"), null, { timeout: 15000 });
@@ -96,6 +94,40 @@ async (page) => {
   check("到着カード", (await text("#card")).includes("到着") && !(await page.isVisible("#next")));
   await page.goBack();
   check("スマホの戻るで検索画面へ", await page.isVisible("#search-screen"));
+
+  // 直通運転の途中駅では降ろさない。候補が出ていても Yahoo!で終電・バスを確認できる
+  await page.route("**/fake-transit.js", async (r) => {
+    const body = await (await r.fetch()).text();
+    await r.fulfill({ contentType: "text/javascript", body: `${body}\nfor (const s of fakeTransitResponse.items[1].sections) delete s.next_transit;` });
+  });
+  await setPosition(0, -20000);
+  await page.reload();
+  await page.click("#go");
+  await chooseFirst();
+  await page.waitForSelector(".route");
+  const through = await page.locator(".route").first().innerText();
+  check("直通の途中駅では降ろさない", through.includes("北見本では降りない") && !through.includes("北見本で降りる") && through.includes("美術館前で降りる"), through);
+  await page.click("#ask-yahoo");
+  await page.waitForSelector("#yahoo:not([hidden]) #station option", { state: "attached" });
+  check("候補を残したまま Yahoo!でも確認できる", (await page.locator(".route").count()) === 2 && !(await page.isVisible("#ask-yahoo")));
+  await page.unroute("**/fake-transit.js");
+
+  // 電車の候補が取れないとき: Yahoo!で調べるボタンに切り替わる
+  await page.route("**/fake-transit.js", (r) => r.fulfill({ contentType: "text/javascript", body: "export const fakeTransitResponse = {};" }));
+  await setPosition(0, -20000);
+  await page.reload();
+  await page.click("#go");
+  await chooseFirst();
+  await page.waitForSelector("#yahoo:not([hidden]) #station option", { state: "attached" });
+  check("同じ駅は 1 つにまとめる", (await page.locator("#station option").count()) === 2);
+  for (const [sort, s] of [["fast", 0], ["cheap", 1]]) {
+    const [popup] = await Promise.all([context.waitForEvent("page"), page.click(`[data-sort="${sort}"]`)]);
+    const query = new URL(popup.url()).searchParams;
+    check(`Yahoo!に、選んだ場所の住所を渡す（${sort}）`, query.get("s") === String(s) && query.get("from") === "見本駅" && query.get("to") === "見本県見本市 1-1", popup.url());
+    await popup.close();
+  }
+  await page.unroute("**/fake-transit.js");
+  await page.reload();
 
   // 測位中に戻ると、あとから別の画面に切り替わらない
   await setPosition(0, 0, 200);

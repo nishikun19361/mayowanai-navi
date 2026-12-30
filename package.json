@@ -2,6 +2,6 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test test/nav.test.mjs"
+    "test": "node --test test/nav.test.mjs test/transit.test.mjs"
   }
 }

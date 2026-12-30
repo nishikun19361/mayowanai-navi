@@ -225,6 +225,14 @@ export function isOldPhoto(imageDate, now = new Date()) {
   return (now.getFullYear() - year) * 12 + (now.getMonth() + 1 - month) >= 36;
 }
 
+const PLUS_CODE = /[2-9CFGHJMPQRVWX]{4,8}\+[2-9CFGHJMPQRVWX]{2,3}/;
+
+/**
+ * Yahoo!に渡す行き先。「中央公園」のような各地にある名前だと別の場所が選ばれるので、住所を優先する。
+ * 番地の無い場所の住所（PQ8F+2V のような記号）は Yahoo!が読めないので、名前にする。
+ */
+export const yahooPlace = ({ name, address }) => (address && !PLUS_CODE.test(address) ? address : name);
+
 const YAHOO_SORT = { fast: 0, cheap: 1 };
 
 /** date に出発する Yahoo!乗換案内の検索結果 URL。sort: "fast"（早い順）/ "cheap"（安い順） */
@@ -243,6 +251,10 @@ export function yahooTransitUrl({ from, to, date, sort }) {
     ticket: "ic",
     expkind: 1,
     ws: 3,
+    // 指定しない乗り物は「使わない」扱いになる: 新幹線・有料特急・路線バス
+    shin: 1,
+    ex: 1,
+    lb: 1,
     s: YAHOO_SORT[sort],
   });
   return `https://transit.yahoo.co.jp/search/result?${params}`;

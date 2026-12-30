@@ -36,12 +36,20 @@
     <section id="train-screen" hidden>
       <h1 id="train-title"></h1>
       <h2>1. 電車に乗る</h2>
-      <label for="station">乗る駅（近い順）</label>
-      <select id="station"></select>
-      <p id="station-check" class="note" hidden>現在地が少しずれているかもしれません。乗る駅が合っているか確認してください。</p>
-      <button type="button" class="primary" data-sort="fast">おすすめ（早い順）</button>
-      <button type="button" data-sort="cheap">安い順</button>
-      <p class="hint">今から出発する電車を Yahoo!乗換案内で開きます。番線・乗る車両・<strong>降りる出口</strong>が出ます。5分以内の差なら、安い方がお得です。</p>
+      <div id="routes"></div>
+      <div id="routes-note">
+        <p class="hint">時間は目安です。番線と発車時刻は、駅の案内板で確認してください。</p>
+        <p id="late-note" class="note">夜遅くと早朝は、電車が走っていないことがあります。終電を下のボタンで確認してください。</p>
+        <button type="button" id="ask-yahoo">終電・バスを Yahoo!で確認する</button>
+      </div>
+      <div id="yahoo">
+        <label for="station">乗る駅（近い順）</label>
+        <select id="station"></select>
+        <p id="station-check" class="note" hidden>現在地が少しずれているかもしれません。乗る駅が合っているか確認してください。</p>
+        <button type="button" class="primary" data-sort="fast">おすすめ（早い順）</button>
+        <button type="button" data-sort="cheap">安い順</button>
+        <p class="hint">今から出発する電車を Yahoo!乗換案内で開きます。番線・乗る車両・<strong>降りる出口</strong>が出ます。到着地が行き先と違うときは、下の Google マップを使ってください。</p>
+      </div>
       <p><a id="transit-map" target="_blank" rel="noopener">全体の経路を Google マップで見る</a></p>
 
       <h2>2. 降りる駅の出口を出たら</h2>

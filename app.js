@@ -1,7 +1,8 @@
 import {
   angleDiff, bearing, buildCards, distanceMeters, googleTransitUrl, googleWalkUrl, headingFromOrientation,
-  isMovingAway, isOldPhoto, locateOnPath, nextArrival, NOT_ARRIVED, relativeDirection, streetViewUrl, turnLabel, yahooTransitUrl,
+  isMovingAway, isOldPhoto, locateOnPath, nextArrival, NOT_ARRIVED, relativeDirection, streetViewUrl, turnLabel, yahooPlace, yahooTransitUrl,
 } from "./nav.js";
+import { parseRoutes, pickTwo } from "./transit.js";
 import { createGoogleProvider } from "./google.js";
 
 const $ = (id) => document.getElementById(id);
@@ -128,22 +129,81 @@ async function getProvider() {
 
 function openTransit(sort) {
   window.open(yahooTransitUrl({
-    // 「中央公園」のような各地にある名前だと別の場所が選ばれるので、住所で渡す
-    from: $("station").value, to: destination.address || destination.name, sort, date: new Date(),
+    from: $("station").value, to: yahooPlace(destination), sort, date: new Date(),
   }), "_blank", "noopener");
 }
 
+/** 電車の画面を出す。候補を取れればそのまま並べ、取れなければ Yahoo!で調べるボタンを出す */
 async function showTrainScreen(position, isStale) {
+  const routes = await findRoutes(position);
+  if (isStale()) return;
+  if (routes.length === 0) await prepareYahoo(position, isStale);
+  if (isStale()) return;
+  $("routes").replaceChildren(...routes.map(routeCard));
+  $("yahoo").hidden = routes.length > 0;
+  $("routes-note").hidden = routes.length === 0;
+  // 候補は時刻表ではなく平均の所要時間なので、終電の後でも出てしまう
+  const hour = new Date().getHours();
+  $("late-note").hidden = hour >= 5 && hour < 22;
+  $("ask-yahoo").hidden = false;
+  $("ask-yahoo").onclick = () => run(async (isAskStale) => {
+    await prepareYahoo(position, isAskStale);
+    if (isAskStale()) return;
+    $("yahoo").hidden = false;
+    $("ask-yahoo").hidden = true;
+    showStatus("");
+  });
+  $("train-title").textContent = `${destination.name} まで電車で行く`;
+  $("transit-map").href = googleTransitUrl(destination.location);
+  showScreen("train-screen");
+}
+
+async function findRoutes(position) {
+  if (!provider.transitRoutes) return [];
+  showStatus("電車を調べています…");
+  try {
+    return pickTwo(parseRoutes(await provider.transitRoutes(position, destination.location)));
+  } catch (error) {
+    console.error(error);
+    return [];
+  }
+}
+
+const row = (className, ...children) => el("li", { className }, ...children);
+const small = (textContent) => el("small", { textContent });
+
+function legRows(leg, i, legs) {
+  if (leg.kind === "walk") return [row("walk", `歩く 約${leg.minutes}分`)];
+  return [
+    ...(legs[i - 1]?.staysOn ? [] : [
+      row("station", el("b", { textContent: leg.from }), ...(leg.entrance ? [small(`入口: ${leg.entrance}`)] : [])),
+    ]),
+    row("train", el("b", { textContent: leg.line }),
+      ...(leg.bound ? [small(`${leg.bound}方面`)] : []),
+      ...(leg.car ? [small(`乗る車両: ${leg.car}`)] : []),
+      small(`約${leg.minutes}分乗る`),
+      ...leg.stops.map((stop) => small(`　${stop.name}に着いたら、あと約${stop.remaining}分`))),
+    leg.staysOn ? row("station", el("b", { textContent: `${leg.to}では降りない（そのまま乗る）` })) :
+      row("station", el("b", { textContent: `${leg.to}で降りる` }),...(leg.exit ? [el("strong", { textContent: `出口: ${leg.exit}` })] : [])),
+  ];
+}
+
+const routeCard = ({ label, route }) => el("article", { className: "route" },
+  el("h3", {}, el("span", { textContent: label }), ` 約${route.minutes}分`),
+  el("p", { textContent: [
+    route.fare === undefined ? "運賃は不明" : `${route.fare.toLocaleString()}円${route.hasUnknownFee ? "＋特急料金など" : ""}`,
+    route.transfers === 0 ? "乗り換えなし" : `乗り換え${route.transfers}回`,
+  ].join("・") }),
+  el("ol", {}, ...route.legs.flatMap(legRows)));
+
+async function prepareYahoo(position, isStale) {
   showStatus("近くの駅を探しています…");
   const stations = await provider.nearbyStations({ lat: position.lat, lng: position.lng });
   if (isStale()) return;
   if (stations.length === 0) throw new UserError("近くに駅が見つかりません。駅の近くでもう一度押してください。");
   const names = [...new Set(stations.map((s) => s.name))].slice(0, MAX_STATIONS); // 同じ駅が路線ごとに並ぶことがある
   $("station").replaceChildren(...names.map((name) => el("option", { textContent: name })));
-  $("train-title").textContent = `${destination.name} まで電車で行く`;
   $("station-check").hidden = position.accuracy <= STATION_SURE_M;
-  $("transit-map").href = googleTransitUrl(destination.location);
-  showScreen("train-screen");
 }
 
 // ---- 場所を選ぶ ----
@@ -331,12 +391,13 @@ function startSensors() {
       position = { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy, receivedAt: Date.now() };
       trackProgress();
       updateLive();
+      updateMapPosition();
     },
     (error) => console.warn("現在地を更新できません", error.message),
     { enableHighAccuracy: true, maximumAge: 2000 },
   );
   // 測位が止まると通知自体が来ないので、古くなったことは定期的に見に行く
-  liveTimer = setInterval(updateLive, 3000);
+  liveTimer = setInterval(() => { updateLive(); updateMapPosition(); }, 3000);
 }
 
 function stopSensors() {
@@ -366,6 +427,15 @@ const nearMessage = (card) => ({
 
 const isPositionReliable = () =>
   position && Date.now() - position.receivedAt <= GPS_STALE_MS && position.accuracy <= GPS_USABLE_M;
+
+/** 地図の青い丸を動かす。失敗しても、文と矢印の案内は続ける */
+function updateMapPosition() {
+  try {
+    trip?.map?.setPosition(isPositionReliable() ? position : null);
+  } catch (error) {
+    console.error(error);
+  }
+}
 
 /** 矢印（無ければ null）と文を決める */
 function liveGuide(card) {
@@ -397,7 +467,6 @@ function liveGuide(card) {
 
 function updateLive() {
   if (!trip) return;
-  trip.map?.setPosition(isPositionReliable() ? position : null);
   const { diff, text } = liveGuide(trip.cards[trip.index]);
   $("arrow").style.display = diff === undefined ? "none" : "";
   if (diff !== undefined) $("arrow").style.transform = `rotate(${diff}deg)`;
